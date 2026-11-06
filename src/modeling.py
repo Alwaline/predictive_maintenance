@@ -1,29 +1,29 @@
 from typing import Any
 
-import pandas as pd
 import catboost
+import numpy as np
+import pandas as pd
 from pandas import DataFrame
+from scipy.stats import norm
+
+from src.config import EDGES, COST_MATRIX, SCALE
 
 
 def get_validation_last(df: pd.DataFrame) -> pd.DataFrame:
     df_last = df.groupby("vehicle_id").tail(1)
-
-    assert df_last.shape[0] == df["vehicle_id"].nunique()
-
     return df_last
 
 
 def build_train_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series, pd.DataFrame]:
-    df_filter = df[df["class_label"] >= 0].reset_index(drop=True)
+    df_filter = filter_df(df)
     X = df_filter.drop(columns=["class_label", "vehicle_id", "in_study_repair", "length_of_study_time_step", "tte"])
     y = df_filter["class_label"]
     sizes = df_filter.groupby("vehicle_id").transform("size")
     groups = df_filter["vehicle_id"]
-    assert X.shape[0] == y.shape[0] == sizes.shape[0] == groups.shape[0]
     return X, y, groups, 1 / sizes
 
 
-def build_eval_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
+def build_val_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     df_last = get_validation_last(df)
     X = df_last.drop(columns=["class_label", "vehicle_id"])
     y = df_last["class_label"]
@@ -48,7 +48,7 @@ def get_cat_features(df: DataFrame) -> Any:
 
 def build_val_pool(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series]:
     cat_features = get_cat_features(df)
-    X, y, groups = build_eval_table(df)
+    X, y, groups = build_val_table(df)
     pool = build_pool(X, y, cat_features)
     return pool, groups
 
@@ -59,3 +59,62 @@ def train_catboost(model_class: type[catboost.CatBoost], pool_tr: catboost.Pool,
 
     return model
 
+def probs(f, s=SCALE):
+    cdf = norm.cdf((np.log(EDGES) - f[:, None]) / s)
+    cdf = np.c_[np.zeros(f.shape[0]), cdf, np.ones(f.shape[0])]
+    return np.diff(cdf, axis=1)[:, ::-1]
+
+def build_subtable_surv(df: pd.DataFrame):
+    tte = df["tte"]
+    event = df["in_study_repair"].astype(bool)
+    return tte, event
+
+def filter_df(df: DataFrame) -> DataFrame:
+    return df[df["class_label"] >= 0].reset_index(drop=True)
+
+
+def build_train_table_surv(df: DataFrame):
+    X = df.drop(columns=["class_label", "vehicle_id", "in_study_repair", "length_of_study_time_step", "tte"])
+    y = df["class_label"]
+    groups = df["vehicle_id"]
+    sizes = df.groupby("vehicle_id").transform("size")
+    return X, y, groups, 1 / sizes
+
+
+def build_train_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
+    cat_features = get_cat_features(df)
+    X, y, groups, weights = build_train_table_surv(df)
+    tte, event = build_subtable_surv(df)
+    label = np.c_[tte, np.where(event, tte, -1)]
+    pool = build_pool(X, label, cat_features)
+    return pool, y, groups
+
+def build_val_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
+    cat_features = get_cat_features(df)
+    X, y, groups, weights = build_train_table_surv(df)
+    tte, event = build_subtable_surv(df)
+    label = np.c_[tte, np.where(event, tte, -1)]
+    pool = build_pool(X, label, cat_features)
+    return pool, y, groups
+
+
+def build_val_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
+    cat_features = get_cat_features(df)
+    X, y, groups = build_val_table(df)
+    i = 4 - y
+    edges = np.c_[0, *EDGES, -1].flatten()
+    label = np.c_[edges[i], edges[i+1]]
+    pool = build_pool(X, label, cat_features)
+    return pool, y, groups
+
+
+def predict_class(f, s) -> tuple[np.ndarray, np.ndarray]:
+    p = probs(f, s)
+    y_pred = (p @ COST_MATRIX).argmin(1).reshape(-1, 1)
+    return y_pred, p
+
+def model_predict(model: catboost.CatBoost, pool: catboost.Pool) -> np.ndarray:
+    y_pred = model.predict(pool)
+    if isinstance(model, catboost.CatBoostRegressor):
+        y_pred, _ = predict_class(y_pred, SCALE)
+    return y_pred
