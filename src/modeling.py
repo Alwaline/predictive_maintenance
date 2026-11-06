@@ -1,5 +1,8 @@
+from typing import Any
+
 import pandas as pd
 import catboost
+from pandas import DataFrame
 
 
 def get_validation_last(df: pd.DataFrame) -> pd.DataFrame:
@@ -11,7 +14,7 @@ def get_validation_last(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_train_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series, pd.DataFrame]:
-    df_filter = df[df["class_label"] >= 0]
+    df_filter = df[df["class_label"] >= 0].reset_index(drop=True)
     X = df_filter.drop(columns=["class_label", "vehicle_id", "in_study_repair", "length_of_study_time_step", "tte"])
     y = df_filter["class_label"]
     sizes = df_filter.groupby("vehicle_id").transform("size")
@@ -24,15 +27,35 @@ def build_eval_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Seri
     df_last = get_validation_last(df)
     X = df_last.drop(columns=["class_label", "vehicle_id"])
     y = df_last["class_label"]
-    vehicle_ids = df_last["vehicle_id"]
-    return X, y, vehicle_ids
+    groups = df_last["vehicle_id"]
+    return X, y, groups
 
 
-def train_catboost(X, y, weights=None, **params):
-    cat_features = X.select_dtypes(str).columns.tolist()
-    model = catboost.CatBoostClassifier(**params)
+def build_pool(data, label, cat_features=None, weights=None):
+    return catboost.Pool(data=data, label=label, cat_features=cat_features, weight=weights)
 
-    model.fit(X, y, sample_weight=weights, cat_features=cat_features)
+
+def build_train_pool(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series]:
+    cat_features = get_cat_features(df)
+    X, y, groups, weights = build_train_table(df)
+    pool = build_pool(X, y, cat_features)
+    return pool, groups
+
+
+def get_cat_features(df: DataFrame) -> Any:
+    return df.select_dtypes(str).columns.tolist()
+
+
+def build_val_pool(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series]:
+    cat_features = get_cat_features(df)
+    X, y, groups = build_eval_table(df)
+    pool = build_pool(X, y, cat_features)
+    return pool, groups
+
+def train_catboost(model_class: type[catboost.CatBoost], pool_tr: catboost.Pool, pool_val: catboost.Pool|None=None, use_best_model=False, **params):
+    model = model_class(**params)
+
+    model.fit(pool_tr, eval_set=pool_val, use_best_model=use_best_model)
 
     return model
 

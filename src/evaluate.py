@@ -1,4 +1,5 @@
 import numpy as np
+from catboost import Pool
 from sklearn.metrics import classification_report, confusion_matrix
 
 from src.config import COST_MATRIX
@@ -22,9 +23,9 @@ def evaluate_metrics(y_true, y_pred, print_metrics=True):
     return cost, report, confusion
 
 
-def evaluate_catboost(model, X, y_true, print_metrics=False):
-    y_pred = model.predict(X)
-    return evaluate_metrics(y_true, y_pred, print_metrics=print_metrics)
+def evaluate_catboost(model, pool_val: Pool, print_metrics=False):
+    y_pred = model.predict(pool_val)
+    return evaluate_metrics(pool_val.get_label(), y_pred, print_metrics=print_metrics)
 
 
 def eval_n_class(class_lable: int, print_metrics=False):
