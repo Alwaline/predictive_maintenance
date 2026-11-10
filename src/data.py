@@ -1,10 +1,11 @@
+import datetime
 import pathlib
 
 import requests
 from tqdm import tqdm
 import pandas as pd
 
-from src.config import PROJECT_DIR, DATA_DIR, DATA_FILES
+from src.config import PROJECT_DIR, DATA_DIR, DATA_FILES, REPORTS_DIR
 
 def download_data():
     """
@@ -31,11 +32,11 @@ def download_data():
             response = requests.get(f"https://api.researchdata.se/dataset/2024-34/3/file/data/{path.name}", stream=True)
 
             if response.status_code == 200:
-                total_size = int(response.headers.get('content-length', 0))
+                total_size = int(response.headers.get("content-length", 0))
                 print(f"Total size: {round(total_size / 1024 / 1024, 2)} MB")
                 block_size = 1024
 
-                with tqdm(total=total_size, unit='B', unit_scale=True, desc=file) as pbar:
+                with tqdm(total=total_size, unit="B", unit_scale=True, desc=file) as pbar:
                     with open(path, "wb") as f:
                         for data in response.iter_content(chunk_size=block_size):
                             if data:
@@ -54,7 +55,7 @@ def download_data():
 
 def load_split(split):
     if split not in ["train", "validation", "test"]:
-        raise ValueError("Split must be one of 'train', 'validation' or 'test'")
+        raise ValueError("Split must be one of \"train\", \"validation\" or \"test\"")
 
     data_frames = []
 
@@ -72,6 +73,12 @@ def load_flattened_data(split):
     df = pd.merge(df_opr, df_spec, how="left", on="vehicle_id")
     df = pd.merge(df, df_labels, how="left", on="vehicle_id")
     return df
+
+def save_dataframe(df: pd.DataFrame):
+    date = datetime.datetime.today().strftime("%Y-%m-%d %H:%M:%S")
+    path = pathlib.Path(REPORTS_DIR, f"report-{date}").with_suffix(".csv")
+    df.to_csv(path, index=False)
+    print("Data saved: ", path.name)
 
 
 if __name__ == "__main__":
