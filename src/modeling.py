@@ -3,10 +3,12 @@ from typing import Any
 import catboost
 import numpy as np
 import pandas as pd
+from catboost import CatBoostClassifier, Pool, CatBoostRegressor
 from pandas import DataFrame
 from scipy.stats import norm
 
 from src.config import EDGES, COST_MATRIX, SCALE
+from src.desicion import DECISIONS
 
 
 def get_validation_last(df: pd.DataFrame) -> pd.DataFrame:
@@ -118,3 +120,51 @@ def model_predict(model: catboost.CatBoost, pool: catboost.Pool) -> np.ndarray:
     if isinstance(model, catboost.CatBoostRegressor):
         y_pred, _ = predict_class(y_pred, SCALE)
     return y_pred
+
+class CatBoostClf:
+    def __init__(self, decision, **params):
+        self.m = CatBoostClassifier(loss_function="MultiClass", **params)
+        self.decide = DECISIONS[decision]
+
+    def fit(self, X, meta, weights=None):
+        ok = (meta["class_label"] >= 0).to_numpy()
+        pool = Pool(
+            X[ok],
+            meta.loc[ok, "class_label"],
+            cat_features=get_cat_features(X),
+            weight=None if weights is None else weights[ok]
+        )
+        self.m.fit(pool)
+        return self
+
+    def predict_proba(self, X):
+        return self.m.predict_proba(Pool(X, cat_features=get_cat_features(X)))
+
+    def predict(self, X):
+        return self.decide(self.predict_proba(X))
+
+
+class CatBoostATF:
+    def __init__(self, decision, scale=SCALE, **params):
+        self.scale = scale
+        loss = f"SurvivalAft:dist=Normal;scale={SCALE}"
+        self.m = CatBoostRegressor(loss_function=loss, eval_metric=loss, **params)
+        self.decide = DECISIONS[decision]
+
+    def fit(self, X, meta, weights=None):
+        label = np.c_[meta["tte"], np.where(meta["in_study_repair"], meta["tte"], -1)]
+        pool = Pool(X, label, cat_features=get_cat_features(X), weight=weights)
+        self.m.fit(pool)
+        return self
+
+    def predict_proba(self, X):
+        f = self.m.predict(
+            Pool(X, cat_features=get_cat_features(X)),
+            prediction_type="RawFormulaVal"
+        )
+        return probs(f, self.scale)
+
+    def predict(self, X):
+        return self.decide(self.predict_proba(X))
+
+MODELS = {"clf": CatBoostClf, "atf": CatBoostATF}
