@@ -1,11 +1,12 @@
 from dataclasses import dataclass, field
 import pandas as pd
-from src.config import COST_MATRIX
+from src.config import COST_MATRIX, LABELS
 from src.data import load_flattened_data
 from src.desicion import DECISIONS
 from src.modeling import MODELS
 from src.features import FEATURES, get_train_class
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, classification_report
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, classification_report, \
+    confusion_matrix
 
 
 @dataclass
@@ -35,12 +36,27 @@ def run(cfg, df_tr, df_val):
     pred = DECISIONS[cfg.decision](model.predict_proba(X_val.loc[last]))
 
     cost = COST_MATRIX[y, pred].sum()
-    acc = round(accuracy_score(y, pred), 2)
-    prec = round(precision_score(y, pred, average="macro"), 2)
-    recall = round(recall_score(y, pred, average="macro"), 2)
-    f1 = round(f1_score(y, pred, average="macro"), 2)
+    rep = classification_report(y, pred, labels=LABELS, output_dict=True, zero_division=0)
+    cm = confusion_matrix(y, pred)
 
-    return {"name": cfg.name, "total_cost": cost, "accuracy": acc, "precision": prec, "recall": recall, "f1": f1}
+    row = {
+        "name": cfg.name,
+        "model": cfg.model,
+        "decision": cfg.decision,
+        "features": cfg.features,
+        "total_cost": cost,
+        "accuracy": rep["accuracy"],
+        "macro_precision": rep["macro avg"]["precision"],
+        "macro_recall": rep["macro avg"]["recall"],
+        "macro_f1": rep["macro avg"]["f1-score"],
+    }
+
+    for c in LABELS:
+        row[f"P{c}"] = rep[str(c)]["precision"]
+        row[f"R{c}"] = rep[str(c)]["recall"]
+        row[f"F{c}"] = rep[str(c)]["f1-score"]
+
+    return row, cm
 
 
 if __name__ == "__main__":
