@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from scipy.stats import entropy
 
 from src.config import EDGES, UNKNOWN_CLASS
 
@@ -46,7 +47,7 @@ FEATURES = {}
 
 class BaseBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        return df.drop(columns=[c for c in HIST_COLS if c in df.columns])
+        return df.drop(columns=[c for c in META if c in df.columns])
 
 
 FEATURES["base"] = BaseBlock
@@ -129,29 +130,29 @@ FEATURES["counter_steps_obs"] = StepsObsHistBlock
 
 
 class NumStepsObsBlock:
-    def transform(self, df: pd.DataFrame) -> pd.Series[int]:
-        return df.groupby("vehicle_id").cumcount().rename("num_steps_obs") + 1
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        return (df.groupby("vehicle_id").cumcount() + 1).to_frame("num_steps_obs")
 
 
 FEATURES["num_steps_obs"] = NumStepsObsBlock
 
 
 class HistoryLenBlock:
-    def transform(self, df: pd.DataFrame) -> pd.Series[int]:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         g = df.groupby("vehicle_id")
         history_len = df["time_step"] - g["time_step"].transform("first")
-        return history_len.rename("history_len")
+        return history_len.to_frame("history_len")
 
 
 FEATURES["history_len"] = HistoryLenBlock
 
 
 class ObsDensityBlock:
-    def transform(self, df: pd.DataFrame) -> pd.Series[float | int]:
-        n_obs = NumStepsObsBlock().transform(df)
-        history_len = HistoryLenBlock().transform(df)
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        n_obs = NumStepsObsBlock().transform(df).iloc[:, 0]
+        history_len = HistoryLenBlock().transform(df).iloc[:, 0]
         obs_density = n_obs.div(history_len.where(history_len > 0))
-        return obs_density.rename("obs_density")
+        return obs_density.to_frame("obs_density")
 
 
 FEATURES["obs_density"] = ObsDensityBlock
@@ -195,7 +196,7 @@ class RatioBlock:
         life_rate = LifeRateBlock().transform(df)
         rates_k = RateKBlock().transform(df)
         rates_k.rename(columns=lambda c: c.replace("rate", "ratio"), inplace=True)
-        return rates_k.div(life_rate.where(life_rate > 0), axis=0)
+        return rates_k.div(np.tile(life_rate.where(life_rate > 0), 3))
 
 
 FEATURES["ratio"] = RatioBlock
@@ -225,3 +226,88 @@ class StatisticsBlock:
                       .agg(["mean", "std", "min", "max"]).reset_index(level=0, drop=True))
         statistics.columns = [f"{c}_{s}_{k or "all"}" for c, s in statistics.columns]
         return statistics.reindex(rate.index)
+
+FEATURES["statistics"] = StatisticsBlock
+
+
+class HistShareBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        parts = []
+        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+            cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
+            total = df[cols].sum(axis=1, skipna=False)
+            share = df[cols].div(total.where(total > 0), axis=0)
+            parts.append(share)
+        percent_hist = pd.concat(parts, axis=1)
+        return percent_hist.add_suffix("_share")
+
+FEATURES["hist_share"] = HistShareBlock
+
+class HistDeltaBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        return df[HIST_COLS].diff().add_suffix("_delta")
+
+FEATURES["hist_delta"] = HistDeltaBlock
+
+class HistDeltaShareBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        hist_delta = HistDeltaBlock().transform(df)
+        hist_delta.rename(columns=lambda c: c.removesuffix("_delta"), inplace=True)
+        percent_hist_share = HistShareBlock().transform(hist_delta).add_suffix("_percent")
+        return percent_hist_share
+
+FEATURES["hist_delta_share"] = HistDeltaShareBlock
+
+class HistWeightedMeanBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
+        parts = []
+        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+            cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
+            order = np.arange(1, len(cols) + 1)
+            weighted_mean_bin = percent_hist[cols].mul(order, axis=1).sum(axis=1, skipna=False).rename(prefix)
+            parts.append(weighted_mean_bin)
+        return pd.concat(parts, axis=1).add_suffix("_weighted_mean")
+
+FEATURES["hist_weighted_mean"] = HistWeightedMeanBlock
+
+class HistEntropyBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        parts = []
+        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+            cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
+            parts.append(pd.Series(entropy(df[cols], axis=1), index=df.index, name=prefix))
+        entrs = pd.concat(parts, axis=1).add_suffix("_entropy")
+        return entrs
+
+FEATURES["hist_entropy"] = HistEntropyBlock
+
+class HistShareUpperBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
+        parts = []
+        last_bins = 0.2
+        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+            cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
+            last_idx = int(len(cols) * last_bins)
+            share_upper_bin = percent_hist[cols[-last_idx:]].sum(axis=1, skipna=False).rename(prefix)
+            parts.append(share_upper_bin)
+        share_upper_bins = pd.concat(parts, axis=1).add_suffix("_share_upper")
+        return share_upper_bins
+
+FEATURES["hist_upper_upper"] = HistShareUpperBlock
+
+class HistDistancesBlock:
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
+        parts = []
+        g = percent_hist.groupby(df["vehicle_id"])
+        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+            cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
+            first = g[cols].transform("first")
+            shift_l1 = (percent_hist[cols] - first).abs().sum(axis=1, skipna=False).rename(prefix)
+            parts.append(shift_l1)
+        distances = pd.concat(parts, axis=1).add_suffix("_distance")
+        return distances
+
+FEATURES["hist_distance"] = HistDistancesBlock
