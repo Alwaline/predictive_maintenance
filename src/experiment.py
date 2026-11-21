@@ -56,7 +56,7 @@ def run(cfg, df_tr, df_val):
         row[f"R{c}"] = rep[str(c)]["recall"]
         row[f"F{c}"] = rep[str(c)]["f1-score"]
 
-    return row, cm
+    return row, cm, pred
 
 
 if __name__ == "__main__":
