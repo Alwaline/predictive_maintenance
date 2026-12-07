@@ -126,7 +126,7 @@ class StepsObsHistBlock:
         return pd.DataFrame(new_cols).add_suffix("_steps_obs")
 
 
-FEATURES["counter_steps_obs"] = StepsObsHistBlock
+FEATURES["hist_steps_obs"] = StepsObsHistBlock
 
 
 class NumStepsObsBlock:
