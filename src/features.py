@@ -169,7 +169,7 @@ FEATURES["life_rate"] = LifeRateBlock
 
 class LifeRateHistoryBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        history_len = HistoryLenBlock().transform(df)
+        history_len = HistoryLenBlock().transform(df)["history_len"]
         history_counters = df[COUNTER_COLS] - df.groupby("vehicle_id")[COUNTER_COLS].transform("first")
         return history_counters.div(history_len.where(history_len > 0), axis=0).add_suffix("_life_rate_history")
 
