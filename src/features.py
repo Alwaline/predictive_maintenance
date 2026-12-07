@@ -219,12 +219,11 @@ FEATURES["accel"] = AccelerationBlock
 
 class StatisticsBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        k = 10
         rate = CounterRateBlock().transform(df)
         statistics = (rate.groupby(df["vehicle_id"])
                       .expanding()
                       .agg(["mean", "std", "min", "max"]).reset_index(level=0, drop=True))
-        statistics.columns = [f"{c}_{s}_{k or "all"}" for c, s in statistics.columns]
+        statistics.columns = [f"{c}_{s}_all" for c, s in statistics.columns]
         return statistics.reindex(rate.index)
 
 FEATURES["statistics"] = StatisticsBlock
