@@ -245,7 +245,7 @@ FEATURES["hist_share"] = HistShareBlock
 
 class HistDeltaBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        return df[HIST_COLS].diff().add_suffix("_delta")
+        return df.groupby("vehicle_id")[HIST_COLS].diff().add_suffix("_delta")
 
 FEATURES["hist_delta"] = HistDeltaBlock
 
