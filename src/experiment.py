@@ -32,8 +32,9 @@ def run(cfg, df_tr, df_val):
 
     last_tr = df_tr.groupby("vehicle_id").tail(1)
     ok = last_tr["class_label"] >= 0
-    y_tr = df_tr.loc[last_tr.index[ok], "class_label"].to_numpy()
-    pred_tr = DECISIONS[cfg.decision](model.predict_proba(X_tr.loc[last_tr.index[ok]]))
+    l_idx = last_tr.index[ok]
+    y_tr = df_tr.loc[l_idx, "class_label"].to_numpy()
+    pred_tr = DECISIONS[cfg.decision](model.predict_proba(X_tr.loc[l_idx]))
 
     cost_tr = COST_MATRIX[y_tr, pred_tr].sum()
     rep_tr = classification_report(y_tr, pred_tr, labels=LABELS, output_dict=True, zero_division=0)
