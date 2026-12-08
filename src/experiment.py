@@ -30,6 +30,15 @@ def run(cfg, df_tr, df_val):
 
     model = MODELS[cfg.model](decision=cfg.decision,**cfg.model_params).fit(X_tr, df_tr, w)
 
+    last_tr = df_tr.groupby("vehicle_id").tail(1)
+    ok = last_tr["class_label"] >= 0
+    y_tr = df_tr.loc[last_tr.index[ok], "class_label"].to_numpy()
+    pred_tr = DECISIONS[cfg.decision](model.predict_proba(X_tr.loc[last_tr.index[ok]]))
+
+    cost_tr = COST_MATRIX[y_tr, pred_tr].sum()
+    rep_tr = classification_report(y_tr, pred_tr, labels=LABELS, output_dict=True, zero_division=0)
+    cm_tr = confusion_matrix(y_tr, pred_tr, labels=LABELS)
+
     X_val = build_X(df_val, cfg.features)
     last = df_val.groupby("vehicle_id").tail(1).index
     y = df_val.loc[last, "class_label"].to_numpy()
@@ -37,26 +46,46 @@ def run(cfg, df_tr, df_val):
 
     cost = COST_MATRIX[y, pred].sum()
     rep = classification_report(y, pred, labels=LABELS, output_dict=True, zero_division=0)
-    cm = confusion_matrix(y, pred)
+    cm = confusion_matrix(y, pred, labels=LABELS)
 
     row = {
         "name": cfg.name,
         "model": cfg.model,
         "decision": cfg.decision,
         "features": cfg.features,
-        "total_cost": cost,
-        "accuracy": rep["accuracy"],
-        "macro_precision": rep["macro avg"]["precision"],
-        "macro_recall": rep["macro avg"]["recall"],
-        "macro_f1": rep["macro avg"]["f1-score"],
+
+        "total_cost_tr": cost_tr,
+        "accuracy_tr": rep_tr["accuracy"],
+        "macro_precision_tr": rep_tr["macro avg"]["precision"],
+        "macro_recall_tr": rep_tr["macro avg"]["recall"],
+        "macro_f1_tr": rep_tr["macro avg"]["f1-score"],
     }
+
+    for c in LABELS:
+        row[f"P{c}"] = rep_tr[str(c)]["precision"]
+        row[f"R{c}"] = rep_tr[str(c)]["recall"]
+        row[f"F{c}"] = rep_tr[str(c)]["f1-score"]
+
+    row.update({
+        "total_cost_val": cost,
+        "accuracy_val": rep["accuracy"],
+        "macro_precision_val": rep["macro avg"]["precision"],
+        "macro_recall_val": rep["macro avg"]["recall"],
+        "macro_f1_val": rep["macro avg"]["f1-score"],
+    })
 
     for c in LABELS:
         row[f"P{c}"] = rep[str(c)]["precision"]
         row[f"R{c}"] = rep[str(c)]["recall"]
         row[f"F{c}"] = rep[str(c)]["f1-score"]
 
-    return row, cm, pred
+    return {
+        "row": row,
+        "cm_tr": cm_tr,
+        "pred_tr": pred_tr,
+        "cm_val": cm,
+        "pred_val": pred
+    }
 
 
 if __name__ == "__main__":
@@ -71,4 +100,4 @@ if __name__ == "__main__":
         ExperimentConfig("counter_delta, min_cost", ["counter", "counter_delta"], "clf", decision="min_cost", model_params={"iterations": 100}),
         ExperimentConfig("counter_rate, min_cost", ["counter", "counter_rate"], "clf", decision="min_cost", model_params={"iterations": 100}),
     ]
-    print(pd.DataFrame([run(c, df_tr, df_val) for c in cfgs]).to_string())
+    print(pd.DataFrame([run(c, df_tr, df_val)["row"] for c in cfgs]).to_string())
