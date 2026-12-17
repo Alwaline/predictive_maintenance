@@ -40,6 +40,9 @@ HIST_COLS = [
     "397_10", "397_11", "397_12", "397_13", "397_14", "397_15", "397_16", "397_17", "397_18", "397_19", "397_20",
     "397_21", "397_22", "397_23", "397_24", "397_25", "397_26", "397_27", "397_28", "397_29", "397_30", "397_31",
     "397_32", "397_33", "397_34", "397_35"]
+HIST_GROUPS = [
+    '272', '397', '459', '167', '158', '291'
+]
 CAT_COLS = ["Spec_0", "Spec_1", "Spec_2", "Spec_3", "Spec_4", "Spec_5", "Spec_6", "Spec_7"]
 
 FEATURES = {}
@@ -113,7 +116,7 @@ class StepsObsCounterBlock:
 
 FEATURES["counter_steps_obs"] = StepsObsCounterBlock
 
-
+# TODO: Проверить количество колонок в зависимости от наличия пропусков
 class StepsObsHistBlock:
     def steps_since_obs(self, c):
         return c.groupby(c.notna().cumsum()).cumcount()
@@ -181,7 +184,7 @@ class RateKBlock:
     def rate_k(self, g, k=3):
         dt_k = g["time_step"].diff(k)
         d_k = g[COUNTER_COLS].diff(k)
-        return d_k.where(d_k > 0).div(dt_k.where(dt_k > 0), axis=0).add_suffix(f"_rate_{k}")
+        return d_k.div(dt_k.where(dt_k > 0), axis=0).add_suffix(f"_rate_{k}")
 
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         g = df.groupby("vehicle_id")
@@ -232,7 +235,7 @@ FEATURES["statistics"] = StatisticsBlock
 class HistShareBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         parts = []
-        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+        for prefix in HIST_GROUPS:
             cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
             total = df[cols].sum(axis=1, skipna=False)
             share = df[cols].div(total.where(total > 0), axis=0)
@@ -261,7 +264,7 @@ class HistWeightedMeanBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
         parts = []
-        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+        for prefix in HIST_GROUPS:
             cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
             order = np.arange(1, len(cols) + 1)
             weighted_mean_bin = percent_hist[cols].mul(order, axis=1).sum(axis=1, skipna=False).rename(prefix)
@@ -273,7 +276,7 @@ FEATURES["hist_weighted_mean"] = HistWeightedMeanBlock
 class HistEntropyBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         parts = []
-        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+        for prefix in HIST_GROUPS:
             cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
             parts.append(pd.Series(entropy(df[cols], axis=1), index=df.index, name=prefix))
         entrs = pd.concat(parts, axis=1).add_suffix("_entropy")
@@ -286,7 +289,7 @@ class HistShareUpperBlock:
         percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
         parts = []
         last_bins = 0.2
-        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+        for prefix in HIST_GROUPS:
             cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
             last_idx = int(len(cols) * last_bins)
             share_upper_bin = percent_hist[cols[-last_idx:]].sum(axis=1, skipna=False).rename(prefix)
@@ -301,7 +304,7 @@ class HistDistancesBlock:
         percent_hist = HistShareBlock().transform(df).rename(columns=lambda c: c.removesuffix("_share"))
         parts = []
         g = percent_hist.groupby(df["vehicle_id"])
-        for prefix in {c.split("_")[0] for c in HIST_COLS}:
+        for prefix in HIST_GROUPS:
             cols = [c for c in HIST_COLS if c.split("_")[0] == prefix]
             first = g[cols].transform("first")
             shift_l1 = (percent_hist[cols] - first).abs().sum(axis=1, skipna=False).rename(prefix)
