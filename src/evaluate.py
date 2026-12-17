@@ -28,8 +28,7 @@ def evaluate_catboost(model, pool: Pool, y_true, print_metrics=False):
     return evaluate_metrics(y_true, y_pred, print_metrics=print_metrics)
 
 
-def eval_n_class(class_lable: int, df, print_metrics=False):
-    _, y, _ = build_val_table(df)
+def eval_n_class(class_lable: int, y, print_metrics=False):
     ok = y >= 0
     cost, report, confusion = evaluate_metrics(y[ok], np.full(y[ok].shape, class_lable).reshape(-1, 1), print_metrics=print_metrics)
     return cost, report, confusion_matrix
