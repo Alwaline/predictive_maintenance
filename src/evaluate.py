@@ -31,7 +31,7 @@ def evaluate_catboost(model, pool: Pool, y_true, print_metrics=False):
 def eval_n_class(class_lable: int, y, print_metrics=False):
     ok = y >= 0
     cost, report, confusion = evaluate_metrics(y[ok], np.full(y[ok].shape, class_lable).reshape(-1, 1), print_metrics=print_metrics)
-    return cost, report, confusion_matrix
+    return cost, report, confusion
 
 
 if __name__ == "__main__":
