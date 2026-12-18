@@ -30,14 +30,14 @@ def build_X(df, features_keys) -> pd.DataFrame:
     blocks = [FEATURES[f]() for f in features_keys]
     return pd.concat([b.transform(df) for b in blocks], axis=1)
 
-def run(cfg, df, df_val=None):
+def run(cfg, df, df_val=None, select_seed=42):
     X = build_X(df, cfg.features)
     w = None
     if cfg.use_weights:
         w = (1 / df.groupby("vehicle_id").transform("size"))
 
     if df_val is None:
-        result = proceed_train(X, cfg, df, w)
+        result = proceed_train(X, cfg, df, w, select_seed)
         return result
 
     result = proceed_val(X, cfg, df, df_val, w)
@@ -108,16 +108,20 @@ def proceed_val(X: DataFrame, cfg, df, df_val, w: Any | None) -> dict:
         row["time"] = time_end - time_start
         rows.append(row)
         result["meta"][des] = meta
+        meta["time_step"] = df_val.loc[last, "time_step"].to_numpy()
 
     return result
 
 
-def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
+def proceed_train(X: DataFrame, cfg, df, w: Any | None, select_seed=42) -> dict:
     time_start = time.perf_counter()
     vehicle_ids = df["vehicle_id"].to_numpy()
     oof_proba = np.zeros((vehicle_ids.max() + 1, 5))
     trues = np.full(vehicle_ids.max() + 1, -1)
     sgkf = StratifiedGroupKFold(n_splits=5, random_state=None)
+
+
+    time_steps = np.full(vehicle_ids.max() + 1, np.nan)
 
     for train_idx, val_idx in sgkf.split(X, df["class_label"], groups=vehicle_ids):
         weights = None if w is None else w[train_idx]
@@ -131,8 +135,9 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
         vehicle_val = vehicle_ids[val_idx]
         vehicles = np.unique(vehicle_val)
 
-        rgn = np.random.RandomState(42)
+        rgn = np.random.RandomState(select_seed)
         samples_idx = [rgn.choice(val_idx[vehicle_val == g]) for g in vehicles]
+
 
         samples_val = X_val.loc[samples_idx]  # Индекс - стандартный последовательный RangeIndex(step=1),
         y_samples_val = y_val.loc[samples_idx]  # поэтому можно loc
@@ -140,9 +145,11 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
         known = y_samples_val >= 0
         oof_proba[vehicles[known]] = model.predict_proba(samples_val[known])
         trues[vehicles] = y_samples_val
+        time_steps[vehicles] = df.loc[samples_idx, "time_step"]
 
     y_proba = oof_proba[np.unique(vehicle_ids), :]
     y_true = trues[np.unique(vehicle_ids)]
+    time_steps = time_steps[np.unique(vehicle_ids)]
 
     known = y_true >= 0
 
@@ -163,6 +170,7 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
         row["time"] = time_end - time_start
         rows.append(row)
         result["meta"][des] = meta
+        meta["time_step"]  = time_steps[known]
 
     return result
 
