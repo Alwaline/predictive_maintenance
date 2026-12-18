@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,60 +43,79 @@ def run(cfg, df, df_val=None):
     result = proceed_val(X, cfg, df, df_val, w)
     return result
 
+def get_metrics(y_true, y_proba, decision):
+    y_pred = DECISIONS[decision](y_proba)
+
+    cost = COST_MATRIX[y_true, y_pred].sum()
+    report = classification_report(y_true, y_pred, labels=LABELS, output_dict=True, zero_division=0)
+    cm = confusion_matrix(y_true, y_pred, labels=LABELS)
+
+    distribution = cm.sum(axis=1)
+    dist_pred = cm.sum(axis=0)
+
+    row = {
+        "total_cost": cost,
+        "accuracy": report["accuracy"],
+        "macro_precision": report["macro avg"]["precision"],
+        "macro_recall": report["macro avg"]["recall"],
+        "macro_f1": report["macro avg"]["f1-score"],
+    }
+
+    for c in LABELS:
+        row[f"P{c}"] = report[str(c)]["precision"]
+        row[f"R{c}"] = report[str(c)]["recall"]
+        row[f"F{c}"] = report[str(c)]["f1-score"]
+
+    meta = {
+        "cm": cm,
+        "pred": y_pred,
+        "pred_proba": y_proba,
+        "true": y_true,
+        "dist_true": distribution,
+        "dist_true_percent": distribution / distribution.sum(),
+        "dist_pred": dist_pred,
+        "dist_pred_percent": dist_pred / dist_pred.sum(),
+        "error_2": cm[4][:-1].sum() / cm[4].sum(),  # за ошибку второго рода возьму пропуск класс 4
+        "error_1": cm[0][1:].sum() / cm[0].sum(),  # за ошибку первого рода возьму пропуск класса 0
+        "error_cost_matrix": cm * COST_MATRIX,
+    }
+
+    return row, meta
+
 
 def proceed_val(X: DataFrame, cfg, df, df_val, w: Any | None) -> dict:
+    time_start = time.perf_counter()
     model = MODELS[cfg.model](decision=cfg.decision, **cfg.model_params).fit(X, df, w)
 
     X_val = build_X(df_val, cfg.features)
     last = df_val.groupby("vehicle_id").tail(1).index
-    y_val = df_val.loc[last, "class_label"].to_numpy()
-    y_pred_val = model.predict(X_val.loc[last])
+    y_true = df_val.loc[last, "class_label"].to_numpy()
+    y_proba= model.predict_proba(X_val.loc[last])
 
-    cost_val = COST_MATRIX[y_val, y_pred_val].sum()
-    report_val = classification_report(y_val, y_pred_val, labels=LABELS, output_dict=True, zero_division=0)
-    cm_val = confusion_matrix(y_val, y_pred_val, labels=LABELS)
-
-    distribution_val = cm_val.sum(axis=1)
-    dist_pred_val = cm_val.sum(axis=0)
-
-    row_val = {
-        "name": cfg.name,
-        "model": cfg.model,
-        "decision": cfg.decision,
-        "features": cfg.features,
-        "total_cost": cost_val,
-        "accuracy": report_val["accuracy"],
-        "macro_precision": report_val["macro avg"]["precision"],
-        "macro_recall": report_val["macro avg"]["recall"],
-        "macro_f1": report_val["macro avg"]["f1-score"],
-    }
-
-    for c in LABELS:
-        row_val[f"P{c}"] = report_val[str(c)]["precision"]
-        row_val[f"R{c}"] = report_val[str(c)]["recall"]
-        row_val[f"F{c}"] = report_val[str(c)]["f1-score"]
+    rows = []
 
     result = {
-        "row": row_val,
-        "meta_val": {
-            "cm": cm_val,
-            "pred": y_pred_val,
-            "true": y_val,
-            "dist_true": distribution_val,
-            "dist_true_percent": distribution_val / distribution_val.sum(),
-            "dist_pred": dist_pred_val,
-            "dist_pred_percent": dist_pred_val / dist_pred_val.sum(),
-            "error_2": cm_val[4][:-1].sum() / cm_val[4].sum(),  # за ошибку второго рода возьму пропуск класс 4
-            "error_1": cm_val[0][1:].sum() / cm_val[0].sum(),  # за ошибку первого рода возьму пропуск класса 0
-            "error_cost_matrix": cm_val * COST_MATRIX,
-        }
+        "rows": rows,
+        "meta": {},
     }
+    time_end = time.perf_counter()
+    for des in DECISIONS:
+        row, meta = get_metrics(y_true, y_proba, des)
+        row["name"] = cfg.name
+        row["model"] = cfg.model
+        row["decision"] = des
+        row["features"] = cfg.features
+        row["time"] = time_end - time_start
+        rows.append(row)
+        result["meta"][des] = meta
+
     return result
 
 
 def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
+    time_start = time.perf_counter()
     vehicle_ids = df["vehicle_id"].to_numpy()
-    oof = np.full(vehicle_ids.max() + 1, -1)
+    oof_proba = np.zeros((vehicle_ids.max() + 1, 5))
     trues = np.full(vehicle_ids.max() + 1, -1)
     sgkf = StratifiedGroupKFold(n_splits=5, random_state=None)
 
@@ -118,56 +138,32 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None) -> dict:
         y_samples_val = y_val.loc[samples_idx]  # поэтому можно loc
 
         known = y_samples_val >= 0
-
-        y_pred = model.predict(samples_val[known])
-        oof[vehicles[known]] = y_pred
+        oof_proba[vehicles[known]] = model.predict_proba(samples_val[known])
         trues[vehicles] = y_samples_val
 
-    pred = oof[np.unique(vehicle_ids)]
-    true = trues[np.unique(vehicle_ids)]
+    y_proba = oof_proba[np.unique(vehicle_ids), :]
+    y_true = trues[np.unique(vehicle_ids)]
 
-    known = pred >= 0
+    known = y_true >= 0
 
-    cost, _ = evaluate_cost(true[known], pred[known])
-    report = classification_report(true[known], pred[known], labels=LABELS, output_dict=True, zero_division=0)
-    cm = confusion_matrix(true[known], pred[known], labels=LABELS)
-
-    distribution = cm.sum(axis=1)
-    dist_pred = cm.sum(axis=0)
-
-    row = {
-        "name": cfg.name,
-        "model": cfg.model,
-        "decision": cfg.decision,
-        "features": cfg.features,
-        "exclude": (1 - (true >= 0).mean()) * 100,
-        "total_cost": cost,
-        "accuracy": report["accuracy"],
-        "macro_precision": report["macro avg"]["precision"],
-        "macro_recall": report["macro avg"]["recall"],
-        "macro_f1": report["macro avg"]["f1-score"],
-    }
-
-    for c in LABELS:
-        row[f"P{c}"] = report[str(c)]["precision"]
-        row[f"R{c}"] = report[str(c)]["recall"]
-        row[f"F{c}"] = report[str(c)]["f1-score"]
+    rows = []
 
     result = {
-        "row": row,
-        "meta_tr": {
-            "cm": cm,
-            "pred": pred,
-            "true": true,
-            "dist_true": distribution,
-            "dist_true_percent": distribution / distribution.sum(),
-            "dist_pred": dist_pred,
-            "dist_pred_percent": dist_pred / dist_pred.sum(),
-            "error_2": cm[4][:-1].sum() / cm[4].sum(),  # за ошибку второго рода возьму пропуск класс 4
-            "error_1": cm[0][1:].sum() / cm[0].sum(),  # за ошибку первого рода возьму пропуск класса 0
-            "error_cost_matrix": cm * COST_MATRIX,
-        }
+        "rows": rows,
+        "meta": {},
     }
+    time_end = time.perf_counter()
+    for des in DECISIONS:
+        row, meta = get_metrics(y_true[known], y_proba[known], des)
+        row["name"] = cfg.name
+        row["model"] = cfg.model
+        row["decision"] = des
+        row["features"] = cfg.features
+        row["exclude"] = (1 - (known).mean()) * 100
+        row["time"] = time_end - time_start
+        rows.append(row)
+        result["meta"][des] = meta
+
     return result
 
 
@@ -178,14 +174,10 @@ if __name__ == "__main__":
 
     cfgs = [
         ExperimentConfig(name='1', features=['counter'], model='clf', decision='argmax',
-                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0}, use_weights=False),
-        ExperimentConfig(name='1', features=['counter'], model='clf', decision='argmax',
-                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0}, use_weights=False),
-        ExperimentConfig(name='1', features=['counter'], model='clf', decision='argmax',
-                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0}, use_weights=False),
+                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0, "task_type": "GPU"}, use_weights=False),
 
     ]
 
     results = [run(c, df_tr) for c in cfgs]
 
-    print(pd.DataFrame([row["row"] for row in results]).to_string())
+    print(pd.DataFrame([row for res in results for row in res["rows"]]).to_string())
