@@ -116,6 +116,7 @@ class StepsObsCounterBlock:
 
 FEATURES["counter_steps_obs"] = StepsObsCounterBlock
 
+
 # TODO: Проверить количество колонок в зависимости от наличия пропусков
 class StepsObsHistBlock:
     def steps_since_obs(self, c):
@@ -229,6 +230,7 @@ class StatisticsBlock:
         statistics.columns = [f"{c}_{s}_all" for c, s in statistics.columns]
         return statistics.reindex(rate.index)
 
+
 FEATURES["statistics"] = StatisticsBlock
 
 
@@ -243,13 +245,17 @@ class HistShareBlock:
         percent_hist = pd.concat(parts, axis=1)
         return percent_hist.add_suffix("_share")
 
+
 FEATURES["hist_share"] = HistShareBlock
+
 
 class HistDeltaBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         return df.groupby("vehicle_id")[HIST_COLS].diff().add_suffix("_delta")
 
+
 FEATURES["hist_delta"] = HistDeltaBlock
+
 
 class HistDeltaShareBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -258,7 +264,9 @@ class HistDeltaShareBlock:
         percent_hist_share = HistShareBlock().transform(hist_delta).add_suffix("_percent")
         return percent_hist_share
 
+
 FEATURES["hist_delta_share"] = HistDeltaShareBlock
+
 
 class HistWeightedMeanBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -271,7 +279,9 @@ class HistWeightedMeanBlock:
             parts.append(weighted_mean_bin)
         return pd.concat(parts, axis=1).add_suffix("_weighted_mean")
 
+
 FEATURES["hist_weighted_mean"] = HistWeightedMeanBlock
+
 
 class HistEntropyBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -282,7 +292,9 @@ class HistEntropyBlock:
         entrs = pd.concat(parts, axis=1).add_suffix("_entropy")
         return entrs
 
+
 FEATURES["hist_entropy"] = HistEntropyBlock
+
 
 class HistShareUpperBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -297,7 +309,9 @@ class HistShareUpperBlock:
         share_upper_bins = pd.concat(parts, axis=1).add_suffix("_share_upper")
         return share_upper_bins
 
+
 FEATURES["hist_upper_upper"] = HistShareUpperBlock
+
 
 class HistDistancesBlock:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -311,5 +325,6 @@ class HistDistancesBlock:
             parts.append(shift_l1)
         distances = pd.concat(parts, axis=1).add_suffix("_distance")
         return distances
+
 
 FEATURES["hist_distance"] = HistDistancesBlock

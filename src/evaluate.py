@@ -11,6 +11,7 @@ def evaluate_cost(y_true, y_pred):
     cost = COST_MATRIX[y_true, y_pred]
     return cost.sum(), cost
 
+
 def recalc_cost(y_true, y_pred, w, new_count_class) -> tuple[float, np.ndarray]:
     _, cost = evaluate_cost(y_true, y_pred)
 
@@ -24,6 +25,7 @@ def recalc_cost(y_true, y_pred, w, new_count_class) -> tuple[float, np.ndarray]:
 
     new_cost = averages * new_count_class
     return new_cost
+
 
 def evaluate_metrics(y_true, y_pred, print_metrics=True):
     cost, _ = evaluate_cost(y_true, y_pred[:, 0])
@@ -43,7 +45,8 @@ def evaluate_catboost(model, pool: Pool, y_true, print_metrics=False):
 
 def eval_n_class(class_lable: int, y, print_metrics=False):
     ok = y >= 0
-    cost, report, confusion = evaluate_metrics(y[ok], np.full(y[ok].shape, class_lable).reshape(-1, 1), print_metrics=print_metrics)
+    cost, report, confusion = evaluate_metrics(y[ok], np.full(y[ok].shape, class_lable).reshape(-1, 1),
+                                               print_metrics=print_metrics)
     return cost, report, confusion
 
 

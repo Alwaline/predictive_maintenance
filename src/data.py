@@ -1,11 +1,12 @@
 import datetime
 import pathlib
 
+import pandas as pd
 import requests
 from tqdm import tqdm
-import pandas as pd
 
 from src.config import PROJECT_DIR, DATA_DIR, DATA_FILES, REPORTS_DIR
+
 
 def download_data():
     """
@@ -73,6 +74,7 @@ def load_flattened_data(split):
     df = pd.merge(df_opr, df_spec, how="left", on="vehicle_id")
     df = pd.merge(df, df_labels, how="left", on="vehicle_id")
     return df
+
 
 def save_dataframe(df: pd.DataFrame):
     date = datetime.datetime.today().strftime("%Y-%m-%d %H:%M:%S")

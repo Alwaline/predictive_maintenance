@@ -5,16 +5,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pandas import DataFrame
+from sklearn.metrics import classification_report, \
+    confusion_matrix
+from sklearn.model_selection import StratifiedGroupKFold
 
 from src.config import COST_MATRIX, LABELS
 from src.data import load_flattened_data
 from src.desicion import DECISIONS
-from src.evaluate import evaluate_cost
-from src.modeling import MODELS
 from src.features import FEATURES, get_train_class
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, classification_report, \
-    confusion_matrix
-from sklearn.model_selection import StratifiedGroupKFold
+from src.modeling import MODELS
 
 
 @dataclass
@@ -26,9 +25,11 @@ class ExperimentConfig:
     model_params: dict = field(default_factory=dict)
     use_weights: bool = False
 
+
 def build_X(df, features_keys) -> pd.DataFrame:
     blocks = [FEATURES[f]() for f in features_keys]
     return pd.concat([b.transform(df) for b in blocks], axis=1)
+
 
 def run(cfg, df, df_val=None, select_seed=42):
     X = build_X(df, cfg.features)
@@ -42,6 +43,7 @@ def run(cfg, df, df_val=None, select_seed=42):
 
     result = proceed_val(X, cfg, df, df_val, w)
     return result
+
 
 def get_metrics(y_true, y_proba, decision):
     y_pred = DECISIONS[decision](y_proba)
@@ -90,7 +92,7 @@ def proceed_val(X: DataFrame, cfg, df, df_val, w: Any | None) -> dict:
     X_val = build_X(df_val, cfg.features)
     last = df_val.groupby("vehicle_id").tail(1).index
     y_true = df_val.loc[last, "class_label"].to_numpy()
-    y_proba= model.predict_proba(X_val.loc[last])
+    y_proba = model.predict_proba(X_val.loc[last])
 
     rows = []
 
@@ -120,7 +122,6 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None, select_seed=42) -> dict:
     trues = np.full(vehicle_ids.max() + 1, -1)
     sgkf = StratifiedGroupKFold(n_splits=5, random_state=None)
 
-
     time_steps = np.full(vehicle_ids.max() + 1, np.nan)
 
     for train_idx, val_idx in sgkf.split(X, df["class_label"], groups=vehicle_ids):
@@ -137,7 +138,6 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None, select_seed=42) -> dict:
 
         rgn = np.random.RandomState(select_seed)
         samples_idx = [rgn.choice(val_idx[vehicle_val == g]) for g in vehicles]
-
 
         samples_val = X_val.loc[samples_idx]  # Индекс - стандартный последовательный RangeIndex(step=1),
         y_samples_val = y_val.loc[samples_idx]  # поэтому можно loc
@@ -170,7 +170,7 @@ def proceed_train(X: DataFrame, cfg, df, w: Any | None, select_seed=42) -> dict:
         row["time"] = time_end - time_start
         rows.append(row)
         result["meta"][des] = meta
-        meta["time_step"]  = time_steps[known]
+        meta["time_step"] = time_steps[known]
 
     return result
 
@@ -182,7 +182,8 @@ if __name__ == "__main__":
 
     cfgs = [
         ExperimentConfig(name='1', features=['counter'], model='clf', decision='argmax',
-                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0, "task_type": "GPU"}, use_weights=False),
+                         model_params={'random_state': 42, 'iterations': 100, 'verbose': 0, "task_type": "GPU"},
+                         use_weights=False),
 
     ]
 

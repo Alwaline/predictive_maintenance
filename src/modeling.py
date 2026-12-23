@@ -54,22 +54,27 @@ def build_val_pool(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series]:
     pool = build_pool(X, y, cat_features)
     return pool, groups
 
-def train_catboost(model_class: type[catboost.CatBoost], pool_tr: catboost.Pool, pool_val: catboost.Pool|None=None, use_best_model=False, **params):
+
+def train_catboost(model_class: type[catboost.CatBoost], pool_tr: catboost.Pool, pool_val: catboost.Pool | None = None,
+                   use_best_model=False, **params):
     model = model_class(**params)
 
     model.fit(pool_tr, eval_set=pool_val, use_best_model=use_best_model)
 
     return model
 
+
 def probs(f, s=SCALE):
     cdf = norm.cdf((np.log(EDGES) - f[:, None]) / s)
     cdf = np.c_[np.zeros(f.shape[0]), cdf, np.ones(f.shape[0])]
     return np.diff(cdf, axis=1)[:, ::-1]
 
+
 def build_subtable_surv(df: pd.DataFrame):
     tte = df["tte"]
     event = df["in_study_repair"].astype(bool)
     return tte, event
+
 
 def filter_df(df: DataFrame) -> DataFrame:
     return df[df["class_label"] >= 0].reset_index(drop=True)
@@ -91,6 +96,7 @@ def build_train_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, p
     pool = build_pool(X, label, cat_features)
     return pool, y, groups
 
+
 def build_val_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
     cat_features = get_cat_features(df)
     X, y, groups, weights = build_train_table_surv(df)
@@ -105,7 +111,7 @@ def build_val_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.
     X, y, groups = build_val_table(df)
     i = 4 - y
     edges = np.c_[0, *EDGES, -1].flatten()
-    label = np.c_[edges[i], edges[i+1]]
+    label = np.c_[edges[i], edges[i + 1]]
     pool = build_pool(X, label, cat_features)
     return pool, y, groups
 
@@ -115,11 +121,13 @@ def predict_class(f, s) -> tuple[np.ndarray, np.ndarray]:
     y_pred = (p @ COST_MATRIX).argmin(1).reshape(-1, 1)
     return y_pred, p
 
+
 def model_predict(model: catboost.CatBoost, pool: catboost.Pool) -> np.ndarray:
     y_pred = model.predict(pool)
     if isinstance(model, catboost.CatBoostRegressor):
         y_pred, _ = predict_class(y_pred, SCALE)
     return y_pred
+
 
 class CatBoostClf:
     def __init__(self, decision, **params):
@@ -166,5 +174,6 @@ class CatBoostATF:
 
     def predict(self, X):
         return self.decide(self.predict_proba(X))
+
 
 MODELS = {"clf": CatBoostClf, "atf": CatBoostATF}
