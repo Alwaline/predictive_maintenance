@@ -8,7 +8,7 @@ from pandas import DataFrame
 from scipy.stats import norm
 
 from src.config import EDGES, COST_MATRIX, SCALE
-from src.desicion import DECISIONS
+from src.decision import DECISIONS
 
 
 def get_validation_last(df: pd.DataFrame) -> pd.DataFrame:
@@ -89,15 +89,6 @@ def build_train_table_surv(df: DataFrame):
 
 
 def build_train_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
-    cat_features = get_cat_features(df)
-    X, y, groups, weights = build_train_table_surv(df)
-    tte, event = build_subtable_surv(df)
-    label = np.c_[tte, np.where(event, tte, -1)]
-    pool = build_pool(X, label, cat_features)
-    return pool, y, groups
-
-
-def build_val_pool_surv(df: pd.DataFrame) -> tuple[catboost.Pool, pd.Series, pd.Series]:
     cat_features = get_cat_features(df)
     X, y, groups, weights = build_train_table_surv(df)
     tte, event = build_subtable_surv(df)

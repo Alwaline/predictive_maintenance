@@ -11,7 +11,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 from src.config import COST_MATRIX, LABELS
 from src.data import load_flattened_data
-from src.desicion import DECISIONS
+from src.decision import DECISIONS
 from src.features import FEATURES, get_train_class
 from src.modeling import MODELS
 
